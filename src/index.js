@@ -6,7 +6,7 @@ const bodyParser = require('body-parser');
 const webhookRoutes = require('./routes/webhook');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT; // Render khud deta hai, local me .env se
 
 app.use(bodyParser.json());
 

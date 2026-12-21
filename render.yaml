@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: whatsapp-translator-bot
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: my_bot_123
+        sync: false
+      - key: EAAdM660fzI0BTaOQ4rop5ROZBFuZBiljI6iutv0pbDrnjOc5AcAGHw7gn1fxXTrQ0aTaFJs9xdyoAFZBQsKGjDKaZB4f1k0ZBNDePZBJAL5oX51rMbXIq247rmJdWNQKsOy5QbQakngBMTlgIFHsK5ZBnhXCKtgxevQqiExxk9KIruulgcHkbZCJZAZCPFNhpGlwZDZD
+        sync: false
+      - key: 1538221372703736
+        sync: false
