@@ -2,6 +2,7 @@ const express = require('express');
 const { getUser, saveUser } = require('../models/User');
 const { sendTextMessage } = require('../services/whatsapp');
 const { detectLanguage, translateText, LANGUAGE_CODES } = require('../services/translator');
+const { transcribeAudio, getProvider } = require('../services/voice');
 
 const router = express.Router();
 
@@ -63,7 +64,7 @@ async function handleSavedUser(user, text) {
     console.error('Translate error:', err.message);
     reply = 'Abhi translate nahi ho saka. Thori dair baad dobara bhejo.';
   }
-  await sendTextMessage(phone, reply);
+  await sendTextMessage(phone, reply.slice(0, 4096)); // WhatsApp ki limit
 }
 
 async function handleMessage(message) {
@@ -73,14 +74,50 @@ async function handleMessage(message) {
   // User na ho to bana do
   const user = getUser(from) ?? saveUser({ phone: from });
 
-  if (type === 'audio') {
-    console.log('Voice aa gayi hai');
-    if (!user.myLanguage) await sendTextMessage(from, WELCOME);
+  if (type === 'text') {
+    console.log('Text message:', message.text.body);
+    await handleText(user, message.text.body);
     return;
   }
 
-  const text = message.text.body;
-  console.log('Text message:', text);
+  await handleVoice(user, message.audio.id);
+}
+
+// Voice ko text banao, phir text message ki tarah handle karo
+async function handleVoice(user, mediaId) {
+  const { phone } = user;
+  console.log('Voice aa gayi hai');
+
+  if (!user.isActive) {
+    await sendTextMessage(phone, 'Translate band hai.');
+    return;
+  }
+  if (!getProvider()) {
+    console.error('OPENAI_API_KEY ya GROQ_API_KEY set nahi hai');
+    await sendTextMessage(phone, 'Voice abhi available nahi. Likh kar bhejo.');
+    return;
+  }
+
+  await sendTextMessage(phone, 'Voice sun raha hun...');
+
+  let text;
+  try {
+    text = await transcribeAudio(mediaId);
+  } catch (err) {
+    console.error('Voice error:', err.response?.status, err.message);
+  }
+  if (!text) {
+    await sendTextMessage(phone, 'Voice samajh nahi aayi. Dobara bhejo ya likh kar bhejo.');
+    return;
+  }
+
+  console.log('Voice ka text:', text);
+  await handleText(user, text);
+}
+
+// Welcome, language save aur translate (text aur voice dono ke liye)
+async function handleText(user, text) {
+  const from = user.phone;
 
   if (user.myLanguage) {
     await handleSavedUser(user, text);
