@@ -1,13 +1,36 @@
 const express = require('express');
 const { getUser, saveUser } = require('../models/User');
 const { sendTextMessage } = require('../services/whatsapp');
-const { detectLanguage, translateText, LANGUAGE_CODES } = require('../services/translator');
 const { transcribeAudio, getProvider } = require('../services/voice');
+const { detectLanguage, translateText, LANGUAGE_CODES } = require('../services/translator');
 
 const router = express.Router();
 
-const WELCOME =
-  'Assalam o Alaikum! Me Translator hun. Aapko kis language me samajhna hai? Bol ke batao ya likh ke bhejo - Urdu, English, Sindhi, Arabic';
+const LANGUAGE_LIST = '1. English\n2. Urdu\n3. Sindhi\n4. Arabic';
+
+const WELCOME = `Assalam o Alaikum! Me Translator hun. Aapko kis language me samajhna hai? Bol ke batao ya likh ke bhejo - number ya naam:\n${LANGUAGE_LIST}`;
+
+const CHANGE_PROMPT = `Theek hai. Aapko ab kis language me samajhna hai? Bol ke batao ya likh ke bhejo - number ya naam:\n${LANGUAGE_LIST}`;
+
+// Number se language (voice me bolay hue lafz bhi)
+const NUMBER_TO_LANGUAGE = {
+  1: 'English',
+  2: 'Urdu',
+  3: 'Sindhi',
+  4: 'Arabic',
+};
+const SPOKEN_NUMBERS = { one: 1, ek: 1, two: 2, do: 2, three: 3, teen: 3, four: 4, char: 4, chaar: 4 };
+
+// Voice se aaye text me full stop waghera hota hai, is liye saaf karo
+function normalize(text) {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const CHANGE_COMMANDS = ['2', 'language', 'zaban badlo', 'language badal do'];
 
 // Har language ke mumkin naam (English, Roman aur apni script)
 const LANGUAGES = {
@@ -21,6 +44,10 @@ const LANGUAGES = {
 
 // Sirf poora lafz match hota hai. Zero ya ek se zyada language ho to null.
 function findLanguageName(text) {
+  const clean = normalize(text).replace(/^(number|nambar|no)\s+/, '');
+  const number = /^[1-4]$/.test(clean) ? Number(clean) : SPOKEN_NUMBERS[clean];
+  if (NUMBER_TO_LANGUAGE[number]) return NUMBER_TO_LANGUAGE[number];
+
   const words = text.toLowerCase().split(/[^\p{L}\p{M}]+/u);
   const found = Object.keys(LANGUAGES).filter((lang) =>
     LANGUAGES[lang].some((name) => words.includes(name))
@@ -31,7 +58,17 @@ function findLanguageName(text) {
 // Jis user ki language saved hai
 async function handleSavedUser(user, text) {
   const { phone, myLanguage } = user;
-  const command = text.trim().toLowerCase();
+  const command = normalize(text);
+
+  if (CHANGE_COMMANDS.includes(command)) {
+    // Purani language hata do aur dobara pucho
+    user.myLanguage = null;
+    user.isActive = true;
+    user.changingLanguage = true;
+    saveUser(user);
+    await sendTextMessage(phone, CHANGE_PROMPT);
+    return;
+  }
 
   if (command === 'band kar do' || command === '0') {
     user.isActive = false;
@@ -83,7 +120,7 @@ async function handleMessage(message) {
   await handleVoice(user, message.audio.id);
 }
 
-// Voice ko text banao, phir text message ki tarah handle karo
+// Voice ko text banao, phir bilkul text message ki tarah handle karo
 async function handleVoice(user, mediaId) {
   const { phone } = user;
   console.log('Voice aa gayi hai');
@@ -126,15 +163,19 @@ async function handleText(user, text) {
 
   const language = findLanguageName(text);
   if (!language) {
-    await sendTextMessage(from, WELCOME);
+    await sendTextMessage(from, user.changingLanguage ? CHANGE_PROMPT : WELCOME);
     return;
   }
 
+  const changed = user.changingLanguage;
   user.myLanguage = language;
+  user.changingLanguage = false;
   saveUser(user);
   await sendTextMessage(
     from,
-    `Shukriya! Ab se me aapko ${language} me samjhaunga. Ab koi bhi message bhejo, me translate kar dunga.`
+    changed
+      ? `Ho gaya! Ab se me aapko ${language} me translate karunga.`
+      : `Shukriya! Ab se me aapko ${language} me samjhaunga. Ab koi bhi message bhejo, me translate kar dunga.`
   );
 }
 
