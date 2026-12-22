@@ -1,5 +1,6 @@
 // Voice functions - agle steps me
 const axios = require('axios');
+const googleTTS = require('google-tts-api');
 
 const API_VERSION = 'v26.0';
 
@@ -49,4 +50,23 @@ async function transcribeAudio(mediaId) {
   return data.text?.trim() ?? '';
 }
 
-module.exports = { transcribeAudio, getProvider };
+// Language ka naam -> gTTS code
+const TTS_CODES = { English: 'en', Urdu: 'ur', Arabic: 'ar', Hindi: 'hi', Sindhi: 'sd', Pashto: 'ps' };
+const MAX_TTS_CHARS = 500;
+
+// Text ko MP3 Buffer banata hai (Google TTS, free). Na ho sake to error deta hai.
+async function textToSpeech(text, languageName) {
+  const lang = TTS_CODES[languageName];
+  if (!lang) throw new Error(`${languageName} ke liye voice nahi`);
+  if (text.length > MAX_TTS_CHARS) throw new Error('Text voice ke liye bohat lamba hai');
+
+  const parts = await googleTTS.getAllAudioBase64(text, {
+    lang,
+    slow: false,
+    host: 'https://translate.google.com',
+    timeout: 15000,
+  });
+  return Buffer.concat(parts.map((part) => Buffer.from(part.base64, 'base64')));
+}
+
+module.exports = { transcribeAudio, getProvider, textToSpeech };

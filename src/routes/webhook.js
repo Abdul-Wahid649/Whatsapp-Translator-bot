@@ -1,7 +1,7 @@
 const express = require('express');
 const { getUser, saveUser } = require('../models/User');
-const { sendTextMessage } = require('../services/whatsapp');
-const { transcribeAudio, getProvider } = require('../services/voice');
+const { sendTextMessage, sendAudioMessage } = require('../services/whatsapp');
+const { transcribeAudio, getProvider, textToSpeech } = require('../services/voice');
 const { detectLanguage, translateText, LANGUAGE_CODES } = require('../services/translator');
 
 const router = express.Router();
@@ -31,6 +31,26 @@ function normalize(text) {
 }
 
 const CHANGE_COMMANDS = ['2', 'language', 'zaban badlo', 'language badal do'];
+
+// Jawab Voice me chahiye ya Text me
+const VOICE_COMMANDS = ['suna do', 'voice me bhejo', 'suna ke bhejo', 'سنا دو', 'سنا کے بھیجو', 'سنا کر بھیجو', 'सुना दो'];
+const TEXT_COMMANDS = ['likh ke bhejo', 'text me bhejo', 'لکھ کے بھیجو', 'لکھ کر بھیجو', 'लिख के भेजो'];
+
+// Translate hua jawab bhejo: voice mode me audio, warna (ya masla ho to) text
+async function sendReply(user, reply) {
+  const text = reply.slice(0, 4096); // WhatsApp ki limit
+  if (user.mode === 'voice') {
+    try {
+      const audio = await textToSpeech(reply, user.myLanguage);
+      await sendAudioMessage(user.phone, audio);
+      return;
+    } catch (err) {
+      console.error('Voice banane me masla:', err.response?.data ?? err.message);
+      await sendTextMessage(user.phone, `${user.myLanguage} ki awaaz abhi nahi ban saki, text bhej raha hun:`);
+    }
+  }
+  await sendTextMessage(user.phone, text);
+}
 
 // Har language ke mumkin naam (English, Roman aur apni script)
 const LANGUAGES = {
@@ -70,6 +90,20 @@ async function handleSavedUser(user, text) {
     return;
   }
 
+  if (VOICE_COMMANDS.includes(command)) {
+    user.mode = 'voice';
+    saveUser(user);
+    await sendTextMessage(phone, 'Ho gaya! Ab se me aapko Voice me sunaunga.');
+    return;
+  }
+
+  if (TEXT_COMMANDS.includes(command)) {
+    user.mode = 'text';
+    saveUser(user);
+    await sendTextMessage(phone, 'Ho gaya! Ab se me aapko Text me bhejunga.');
+    return;
+  }
+
   if (command === 'band kar do' || command === '0') {
     user.isActive = false;
     saveUser(user);
@@ -99,9 +133,10 @@ async function handleSavedUser(user, text) {
       source === LANGUAGE_CODES[myLanguage] ? text : await translateText(text, myLanguage);
   } catch (err) {
     console.error('Translate error:', err.message);
-    reply = 'Abhi translate nahi ho saka. Thori dair baad dobara bhejo.';
+    await sendTextMessage(phone, 'Abhi translate nahi ho saka. Thori dair baad dobara bhejo.');
+    return;
   }
-  await sendTextMessage(phone, reply.slice(0, 4096)); // WhatsApp ki limit
+  await sendReply(user, reply);
 }
 
 async function handleMessage(message) {
